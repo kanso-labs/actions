@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.8.2](https://github.com/kanso-labs/actions/compare/v4.8.1...v4.8.2) (2026-12-03)
+
+
+### Dependencies
+
+* update actions/setup-node action to v7.2.0 ([#138](https://github.com/kanso-labs/actions/issues/138)) ([b9ce010](https://github.com/kanso-labs/actions/commit/b9ce010d5ba41365604701f108aac27d1daa33f8))
+
 ## [4.8.1](https://github.com/kanso-labs/actions/compare/v4.8.0...v4.8.1) (2026-12-01)
 
 
