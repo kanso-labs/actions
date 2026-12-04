@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.8.3](https://github.com/kanso-labs/actions/compare/v4.8.2...v4.8.3) (2026-12-04)
+
+
+### Dependencies
+
+* update raven-actions/actionlint action to v2.3.0 ([#141](https://github.com/kanso-labs/actions/issues/141)) ([89c5162](https://github.com/kanso-labs/actions/commit/89c5162bc96d8efcde2740b540e5310499d22fbc))
+
 ## [4.8.2](https://github.com/kanso-labs/actions/compare/v4.8.1...v4.8.2) (2026-12-03)
 
 
