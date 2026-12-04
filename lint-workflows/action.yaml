@@ -25,7 +25,7 @@ runs:
     # .github/actionlint.yaml, which actionlint discovers on its own — so no
     # input here exposes it.
     - name: Run actionlint
-      uses: raven-actions/actionlint@v2.2.0
+      uses: raven-actions/actionlint@v2.3.0
       with:
         fail-on-error: true
         # A correction to a stale table, not a policy choice. actionlint
