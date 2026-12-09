@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.8.4](https://github.com/kanso-labs/actions/compare/v4.8.3...v4.8.4) (2026-12-09)
+
+
+### Dependencies
+
+* update googleapis/release-please-action action to v5.0.1 ([#144](https://github.com/kanso-labs/actions/issues/144)) ([37f8ac9](https://github.com/kanso-labs/actions/commit/37f8ac91276b3ce9d72f67d9513bea2260622200))
+* update node.js to v26.15.0 ([#147](https://github.com/kanso-labs/actions/issues/147)) ([6c02742](https://github.com/kanso-labs/actions/commit/6c027429781f5b8ffe420c52d5b7cebd70474fa7))
+
 ## [4.8.3](https://github.com/kanso-labs/actions/compare/v4.8.2...v4.8.3) (2026-12-04)
 
 
