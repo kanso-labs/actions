@@ -117,7 +117,7 @@ jobs:
       # the default token whenever the application token was not minted.
       - name: Propose releases
         id: release
-        uses: googleapis/release-please-action@v5.0.1
+        uses: googleapis/release-please-action@v5.0.2
         with:
           # Both skips together are what make dry-run write nothing: one
           # suppresses the pull request, the other the tag and release. With
