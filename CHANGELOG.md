@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.8.5](https://github.com/kanso-labs/actions/compare/v4.8.4...v4.8.5) (2026-12-11)
+
+
+### Dependencies
+
+* update googleapis/release-please-action action to v5.0.2 ([#148](https://github.com/kanso-labs/actions/issues/148)) ([c2210e2](https://github.com/kanso-labs/actions/commit/c2210e2f2dfea567a35278928c88d9cc7d893d98))
+
 ## [4.8.4](https://github.com/kanso-labs/actions/compare/v4.8.3...v4.8.4) (2026-12-09)
 
 
