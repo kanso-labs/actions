@@ -1,0 +1,82 @@
+{
+  "usageItems": [
+    {
+      "date": "2026-12-01T00:00:00Z",
+      "discountAmount": 0.6,
+      "grossAmount": 0.6,
+      "netAmount": 0,
+      "organizationName": "example-org",
+      "pricePerUnit": 0.006,
+      "product": "actions",
+      "quantity": 100,
+      "repositoryName": "private-app",
+      "sku": "Actions Linux",
+      "unitType": "Minutes"
+    },
+    {
+      "date": "2026-12-02T13:00:00Z",
+      "discountAmount": 0.3,
+      "grossAmount": 0.3,
+      "netAmount": 0,
+      "organizationName": "example-org",
+      "pricePerUnit": 0.006,
+      "product": "actions",
+      "quantity": 50,
+      "repositoryName": "private-lib",
+      "sku": "Actions Linux",
+      "unitType": "Minutes"
+    },
+    {
+      "date": "2026-12-03T08:00:00Z",
+      "discountAmount": 60,
+      "grossAmount": 60,
+      "netAmount": 0,
+      "organizationName": "example-org",
+      "pricePerUnit": 0.006,
+      "product": "actions",
+      "quantity": 10000,
+      "repositoryName": "public-site",
+      "sku": "Actions Linux",
+      "unitType": "Minutes"
+    },
+    {
+      "date": "2026-12-03T09:00:00Z",
+      "discountAmount": 3,
+      "grossAmount": 3,
+      "netAmount": 0,
+      "organizationName": "example-org",
+      "pricePerUnit": 0.01,
+      "product": "actions",
+      "quantity": 300,
+      "repositoryName": "public-site",
+      "sku": "Actions Windows",
+      "unitType": "Minutes"
+    },
+    {
+      "date": "2026-12-04T10:00:00Z",
+      "discountAmount": 0.000001,
+      "grossAmount": 0.000001,
+      "netAmount": 0,
+      "organizationName": "example-org",
+      "pricePerUnit": 0.00033602,
+      "product": "actions",
+      "quantity": 0.002,
+      "repositoryName": "private-app",
+      "sku": "Actions storage",
+      "unitType": "GigabyteHours"
+    },
+    {
+      "date": "2026-12-05T11:00:00Z",
+      "discountAmount": 0.01,
+      "grossAmount": 0.01,
+      "netAmount": 0,
+      "organizationName": "example-org",
+      "pricePerUnit": 0.25,
+      "product": "packages",
+      "quantity": 0.04,
+      "repositoryName": "private-app",
+      "sku": "Packages storage",
+      "unitType": "GigabyteHours"
+    }
+  ]
+}
