@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.8.8](https://github.com/kanso-labs/actions/compare/v4.8.7...v4.8.8) (2026-12-18)
+
+
+### Dependencies
+
+* update actions/create-github-app-token action to v3.5.0 ([#158](https://github.com/kanso-labs/actions/issues/158)) ([e8e597a](https://github.com/kanso-labs/actions/commit/e8e597a32c706bccd6152847e6034f1a135d3de6))
+
 ## [4.8.7](https://github.com/kanso-labs/actions/compare/v4.8.6...v4.8.7) (2026-12-18)
 
 
