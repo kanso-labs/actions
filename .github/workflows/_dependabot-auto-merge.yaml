@@ -2,6 +2,16 @@ name: Dependabot auto-merge
 
 on:
   workflow_call:
+    inputs:
+      runs-on:
+        default: '"ubuntu-latest"'
+        description:
+          What the job runs on, as JSON for fromJSON(), either one label as a
+          string or an array of labels. A private caller hands on the runner it
+          picked for its own jobs, so the run spends no included minutes when
+          the organization has moved CI to a self-hosted runner.
+        required: false
+        type: string
 
 # Every caller needs exactly these two, which is what makes a block safe here
 # when _release-please.yaml cannot have one: `pull-requests: write` to turn
@@ -25,7 +35,7 @@ jobs:
     # not a run that should be scheduling a merge. The step below checks the
     # rest.
     if: github.actor == 'dependabot[bot]'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
     timeout-minutes: 5
     steps:
       # It fails the run, and so schedules nothing, unless Dependabot opened the
@@ -47,16 +57,51 @@ jobs:
       # mean keeping a copy of a private key with write access in a second
       # store. README.md has the rest.
       #
-      # The URL goes through env rather than being interpolated, the same way
-      # every other value from the event does in this repository.
+      # A script rather than gh, which a self-hosted runner may not carry: the
+      # one this organization moves private CI to has none. github-script runs
+      # on the Node every runner carries for actions.
+      #
+      # GitHub refuses to schedule auto-merge on a pull request that could
+      # merge right now ("is in clean status", and likewise unstable or
+      # has_hooks), as when the repository requires no checks or they have
+      # already passed. gh pr merge --auto merged such a pull request outright,
+      # and so does this, which is what auto-merge would have done the moment
+      # it was scheduled.
+      #
+      # The pull request arrives through env rather than being interpolated,
+      # the same way every other value from the event does in this repository.
       - name: Enable auto-merge
         if: >-
           steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
           steps.metadata.outputs.update-type == 'version-update:semver-patch'
+        uses: actions/github-script@v9.0.0
         env:
-          GH_TOKEN: ${{ github.token }}
-          PULL_REQUEST_URL: ${{ github.event.pull_request.html_url }}
-        run: gh pr merge --auto --squash "$PULL_REQUEST_URL"
+          PULL_REQUEST_ID: ${{ github.event.pull_request.node_id }}
+          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
+          PULL_REQUEST_SHA: ${{ github.event.pull_request.head.sha }}
+        with:
+          script: |
+            const number = Number(process.env.PULL_REQUEST_NUMBER)
+            try {
+              await github.graphql(
+                `mutation($id: ID!) {
+                  enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH}) {
+                    pullRequest { number }
+                  }
+                }`,
+                { id: process.env.PULL_REQUEST_ID },
+              )
+              core.info(`Auto-merge is on for #${number}.`)
+            } catch (error) {
+              if (!/(clean|unstable|has_hooks) status/i.test(error.message)) throw error
+              await github.rest.pulls.merge({
+                ...context.repo,
+                merge_method: 'squash',
+                pull_number: number,
+                sha: process.env.PULL_REQUEST_SHA,
+              })
+              core.info(`#${number} could merge already, so it was merged.`)
+            }
 
       # A run that schedules nothing still says why, so a green check on a
       # major update is not read as a merge on the way.

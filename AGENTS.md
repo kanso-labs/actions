@@ -242,6 +242,16 @@ release-please changes that rule, a commit it lists could pass this check and
 ship unlisted, which is the outcome the merge exists to prevent. Read that file
 again when Renovate bumps `release-please-action`.
 
+**`_renovate-command.yaml` and `_dependabot-auto-merge.yaml` are tested the same
+way, and run no `gh`.** Private callers hand them the self-hosted runner when
+the organization's included minutes run low, and that runner has no `gh`, so
+both scripts are `actions/github-script`.
+[`tests/renovate-command.test.mjs`](tests/renovate-command.test.mjs) and
+[`tests/dependabot-auto-merge.test.mjs`](tests/dependabot-auto-merge.test.mjs)
+cut them out by step name, through
+[`tests/workflow-script.mjs`](tests/workflow-script.mjs). Do not bring `gh` back
+into either.
+
 **The reusable workflow has one too, in dry-run.** `Dry run release-please` in
 [`test.yaml`](.github/workflows/test.yaml) calls
 `./.github/workflows/_release-please.yaml` with `dry-run: true`, so

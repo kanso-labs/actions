@@ -23,6 +23,15 @@ on:
           declare.
         required: false
         type: string
+      runs-on:
+        default: '"ubuntu-latest"'
+        description:
+          What the job runs on, as JSON for fromJSON(), either one label as a
+          string or an array of labels. A private caller hands on the runner it
+          picked for its own jobs, so the run spends no included minutes when
+          the organization has moved CI to a self-hosted runner.
+        required: false
+        type: string
     secrets:
       client-id:
         description:
@@ -55,7 +64,7 @@ jobs:
     # repository. The real parse is in the step below and is stricter — this
     # would match somebody quoting a command inside a sentence.
     if: contains(github.event.comment.body, '@renovate')
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
     timeout-minutes: 5
     steps:
       # Scoped to two repositories: this one, to read and edit the pull request
@@ -75,114 +84,127 @@ jobs:
 
       # Every value the comment author controls arrives through env, never
       # interpolated into the script. A ${{ }} expression is pasted in before
-      # the shell parses anything, so a comment body containing a quote and a
-      # semicolon would otherwise run as code — with a token that can write to
-      # the runner repository.
+      # the script is parsed, so a comment body containing a quote would
+      # otherwise run as code — with a token that can write to the runner
+      # repository.
+      #
+      # A script rather than gh and jq, which a self-hosted runner may not
+      # carry: the one this organization moves private CI to has no gh.
+      # github-script runs on the Node every runner carries for actions.
       - name: Run the command
+        uses: actions/github-script@v9.0.0
         env:
           COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
           COMMENT_BODY: ${{ github.event.comment.body }}
           COMMENT_ID: ${{ github.event.comment.id }}
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           IS_PULL_REQUEST: ${{ github.event.issue.pull_request != null }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
-          REPOSITORY: ${{ github.repository }}
-          RUNNER_REPOSITORY:
-            ${{ github.repository_owner }}/${{ inputs.runner-repository }}
+          RUNNER_REPOSITORY: ${{ inputs.runner-repository }}
           RUNNER_WORKFLOW: ${{ inputs.runner-workflow }}
-        run: |
-          set -euo pipefail
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const { owner, repo } = context.repo
+            const repository = `${owner}/${repo}`
+            const number = Number(process.env.ISSUE_NUMBER)
+            const runnerRepo = process.env.RUNNER_REPOSITORY
+            const runnerRepository = `${owner}/${runnerRepo}`
+            const workflow = process.env.RUNNER_WORKFLOW
 
-          # The comment marker Renovate puts in every pull request body, beside
-          # the checkbox a person would otherwise tick by hand. Ticking it is
-          # the whole trick: Renovate has no comment commands, but it does read
-          # this box on its next run, and a workflow can tick it exactly as a
-          # click does.
-          marker='<!-- rebase-check -->'
+            // The comment marker Renovate puts in every pull request body,
+            // beside the checkbox a person would otherwise tick by hand.
+            // Ticking it is the whole trick: Renovate has no comment commands,
+            // but it does read this box on its next run, and a workflow can
+            // tick it exactly as a click does.
+            const marker = '<!-- rebase-check -->'
 
-          react() {
-            gh api --silent --method POST \
-              "repos/${REPOSITORY}/issues/comments/${COMMENT_ID}/reactions" \
-              --raw-field "content=${1}"
-          }
+            const react = (content) =>
+              github.rest.reactions.createForIssueComment({
+                comment_id: Number(process.env.COMMENT_ID),
+                content,
+                owner,
+                repo,
+              })
+            const refuse = async (message) => {
+              await react('confused')
+              core.setFailed(message)
+            }
 
-          # Anchored to the start of a line. GitHub prefixes a quoted reply with
-          # "> ", so quoting somebody else's command repeats it without running
-          # it — which is why the job-level condition above is not enough.
-          if ! mention=$(grep --extended-regexp --max-count=1 --only-matching \
-            '^[[:space:]]*@renovate[[:space:]]+[a-z]+' <<<"${COMMENT_BODY}"); then
-            echo "No @renovate command opens a line of this comment. Nothing to do."
-            exit 0
-          fi
-          command=${mention##* }
+            // Anchored to the start of a line. GitHub prefixes a quoted reply
+            // with "> ", so quoting somebody else's command repeats it without
+            // running it — which is why the job-level condition is not enough.
+            const mention = /^[^\S\n]*@renovate[^\S\n]+([a-z]+)/m.exec(
+              process.env.COMMENT_BODY ?? '',
+            )
+            if (!mention) {
+              core.info('No @renovate command opens a line of this comment. Nothing to do.')
+              return
+            }
+            const command = mention[1]
 
-          # author_association is free and would avoid this call, but it reports
-          # NONE for a member whose organization membership is private — so the
-          # command would silently ignore the person most likely to be using it.
-          # This asks what the account can actually do instead.
-          permission=$(gh api \
-            "repos/${REPOSITORY}/collaborators/${COMMENT_AUTHOR}/permission" \
-            --jq '.permission')
-          if [[ "${permission}" != admin && "${permission}" != write ]]; then
-            react confused
-            echo "::notice::${COMMENT_AUTHOR} has ${permission} access to ${REPOSITORY}, so \"${command}\" was ignored."
-            exit 0
-          fi
+            // author_association is free and would avoid this call, but it
+            // reports NONE for a member whose organization membership is
+            // private — so the command would silently ignore the person most
+            // likely to be using it. This asks what the account can actually
+            // do instead.
+            const author = process.env.COMMENT_AUTHOR
+            const { data: access } = await github.rest.repos.getCollaboratorPermissionLevel({
+              owner,
+              repo,
+              username: author,
+            })
+            if (access.permission !== 'admin' && access.permission !== 'write') {
+              await react('confused')
+              core.notice(`${author} has ${access.permission} access to ${repository}, so "${command}" was ignored.`)
+              return
+            }
 
-          react eyes
+            await react('eyes')
 
-          case "${command}" in
-            rebase | retry | recreate)
-              if [[ "${IS_PULL_REQUEST}" != true ]]; then
-                react confused
-                echo "::error::\"${command}\" needs a pull request, and this is an issue."
-                exit 1
-              fi
+            if (['rebase', 'retry', 'recreate'].includes(command)) {
+              if (process.env.IS_PULL_REQUEST !== 'true')
+                return refuse(`"${command}" needs a pull request, and this is an issue.`)
 
-              body=$(gh api "repos/${REPOSITORY}/pulls/${ISSUE_NUMBER}" --jq '.body')
-              if [[ "${body}" != *"${marker}"* ]]; then
-                react confused
-                echo "::error::#${ISSUE_NUMBER} has no Renovate rebase checkbox, so there is nothing to tick. Renovate did not open it, or its body was truncated."
-                exit 1
-              fi
+              const { data: pull } = await github.rest.pulls.get({ owner, pull_number: number, repo })
+              const body = pull.body ?? ''
+              if (!body.includes(marker))
+                return refuse(`#${number} has no Renovate rebase checkbox, so there is nothing to tick. Renovate did not open it, or its body was truncated.`)
 
-              # The brackets are escaped because this is a glob pattern, not a
-              # literal: an unescaped [ ] is a bracket expression matching one
-              # space, and would quietly match nothing at all.
-              ticked=${body//- \[ \] ${marker}/- [x] ${marker}}
+              // A no-op when the box is already ticked, which is the right
+              // outcome — the dispatch below is then the whole point of asking.
+              const ticked = body.replaceAll(`- [ ] ${marker}`, `- [x] ${marker}`)
+              await github.rest.pulls.update({ body: ticked, owner, pull_number: number, repo })
+              core.info(`Ticked the rebase checkbox on #${number}.`)
+            } else if (command !== 'run') {
+              return refuse(`Unknown command "${command}". Known: rebase, retry, recreate, run.`)
+            }
 
-              # A no-op when the box is already ticked, which is the right
-              # outcome — the dispatch below is then the whole point of asking.
-              jq --null-input --arg body "${ticked}" '{body: $body}' |
-                gh api --silent --method PATCH \
-                  "repos/${REPOSITORY}/pulls/${ISSUE_NUMBER}" --input -
-              echo "Ticked the rebase checkbox on #${ISSUE_NUMBER}."
-              ;;
-            run) ;;
-            *)
-              react confused
-              echo "::error::Unknown command \"${command}\". Known: rebase, retry, recreate, run."
-              exit 1
-              ;;
-          esac
-
-          # Narrowed to the repository the comment was typed in. The command is
-          # about one pull request, and a run over every managed repository to
-          # answer it costs minutes on the runner and holds the runner's
-          # concurrency group for all of them. kanso-labs/renovate's runner
-          # checks the name against its config.js and refuses anything else,
-          # so this cannot widen what Renovate acts on there. A full run stays
-          # one Run workflow click away in the runner repository.
-          #
-          # A runner workflow without that input refuses the dispatch outright,
-          # with an "Unexpected inputs" error, so the failure gets a reaction
-          # like every other refusal rather than leaving the 👀 standing. A
-          # ticked rebase checkbox is still read by the next scheduled run.
-          if ! gh workflow run "${RUNNER_WORKFLOW}" --repo "${RUNNER_REPOSITORY}" \
-            --raw-field "repository=${REPOSITORY}"; then
-            react confused
-            echo "::error::Could not dispatch ${RUNNER_WORKFLOW} in ${RUNNER_REPOSITORY}. gh's error is above. The usual causes are a runner workflow without a repository input, a wrong runner-workflow name, and an app without actions: write there."
-            exit 1
-          fi
-          echo "Dispatched ${RUNNER_WORKFLOW} in ${RUNNER_REPOSITORY} on ${REPOSITORY}."
-          react rocket
+            // Narrowed to the repository the comment was typed in. The command
+            // is about one pull request, and a run over every managed
+            // repository to answer it costs minutes on the runner and holds
+            // the runner's concurrency group for all of them.
+            // kanso-labs/renovate's runner checks the name against its
+            // config.js and refuses anything else, so this cannot widen what
+            // Renovate acts on there. A full run stays one Run workflow click
+            // away in the runner repository.
+            //
+            // On the runner repository's default branch, as gh workflow run
+            // did. A runner workflow without that input refuses the dispatch
+            // outright, with an "Unexpected inputs" error, so the failure gets
+            // a reaction like every other refusal rather than leaving the 👀
+            // standing. A ticked rebase checkbox is still read by the next
+            // scheduled run.
+            try {
+              const { data: runner } = await github.rest.repos.get({ owner, repo: runnerRepo })
+              await github.rest.actions.createWorkflowDispatch({
+                inputs: { repository },
+                owner,
+                ref: runner.default_branch,
+                repo: runnerRepo,
+                workflow_id: workflow,
+              })
+            } catch (error) {
+              return refuse(`Could not dispatch ${workflow} in ${runnerRepository}: ${error.message}. The usual causes are a runner workflow without a repository input, a wrong runner-workflow name, and an app without actions: write there.`)
+            }
+            core.info(`Dispatched ${workflow} in ${runnerRepository} on ${repository}.`)
+            await react('rocket')
