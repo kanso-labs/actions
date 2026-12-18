@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.8.7](https://github.com/kanso-labs/actions/compare/v4.8.6...v4.8.7) (2026-12-18)
+
+
+### Dependencies
+
+* update node.js to v26.15.1 ([#155](https://github.com/kanso-labs/actions/issues/155)) ([ac5cb14](https://github.com/kanso-labs/actions/commit/ac5cb1477366640604e212bd26717ba535aa3d26))
+
 ## [4.8.6](https://github.com/kanso-labs/actions/compare/v4.8.5...v4.8.6) (2026-12-16)
 
 
