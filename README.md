@@ -21,6 +21,7 @@ them to consume these. A private consumer would need
 | [`_dependabot-auto-merge.yaml`](.github/workflows/_dependabot-auto-merge.yaml) | Reusable workflow | Merging Dependabot's minor and patch fixes once checks pass, as Renovate's do    |
 | [`_add-to-project.yaml`](.github/workflows/_add-to-project.yaml)               | Reusable workflow | Putting every new issue on its project, from every repository the project covers |
 | [`_sync-labels.yaml`](.github/workflows/_sync-labels.yaml)                     | Reusable workflow | Keeping a repository's labels to the organization's `labels.yaml`                |
+| [`ci-runner-selector.yaml`](.github/workflows/ci-runner-selector.yaml)         | Scheduled here    | Moving private CI to the self-hosted runner before the included minutes run out  |
 
 ## Consuming them
 
@@ -1072,6 +1073,43 @@ The file is read over the public raw URL, with no token and no checkout, so a
 change to it reaches every caller on its next run, with nothing to pin. A colour
 has to be quoted there: YAML reads an unquoted `008672` as the number 8672, so
 the run stops before any write when a colour is not six hex digits in a string.
+
+## `ci-runner-selector.yaml`
+
+Not something to call: a scheduled workflow that runs here, for the whole
+organization. Every 15 minutes it reads how much of the month's included Actions
+compute the private repositories have used, and writes where their CI should run
+to the organization variable `CI_RUNNER`, which their jobs read:
+
+```yaml
+runs-on: ${{ fromJSON(vars.CI_RUNNER || '["self-hosted","Linux","X64"]') }}
+```
+
+| Included minutes left                 | `CI_RUNNER`                     |
+| ------------------------------------- | ------------------------------- |
+| at least `THRESHOLD_MINUTES`          | `["ubuntu-latest"]`             |
+| fewer, or the usage could not be read | `["self-hosted","Linux","X64"]` |
+
+`INCLUDED_MINUTES` (3,000) and `THRESHOLD_MINUTES` (240) are plain values in the
+workflow's `env`; change them in a pull request. It runs here because this
+repository is public, so its own runs cost nothing.
+
+- **The period is the calendar month in UTC.** GitHub resets the included amount
+  at 00:00 UTC on the first of each month, whatever the payment date.
+- **Minutes are counted in standard Linux minutes.** Team's included compute is
+  a monetary amount, $18, so every runner draws on it at its own price: a
+  Windows minute counts as about 1.67, an arm64 Linux minute as about 0.83.
+- **Only usage from a public repository is left out.** Usage from a repository
+  deleted since still drew on the same amount, so it counts.
+- **Its log is public.** It prints totals only, never a repository name or a
+  per-repository figure; keep it that way.
+- **It needs the `kanso-labs-ci-runner-selector` application**, with
+  organization Administration (read) for the billing usage and organization
+  Variables (write), installed on every repository so it can list the private
+  ones. Its client ID and key live in the `ci-runner-selector` environment,
+  which deploys from `main` only.
+- **Try a change with a dry run:** Actions → CI runner selector → Run workflow,
+  with `dry-run` ticked, computes and reports without writing.
 
 ## Releasing this repository
 

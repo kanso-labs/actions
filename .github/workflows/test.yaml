@@ -54,10 +54,10 @@ jobs:
       - name: Run the unit tests
         run: npm run test:coverage
 
-      # Coverage counts upstream-changelog.mjs alone, which is the only source
-      # file here. `test:coverage` names it with --include and --all so that it
-      # is counted as zero if no test ever loads it, rather than missing from
-      # the total. The tests under tests/ cut a script out of a workflow and
+      # Coverage counts upstream-changelog.mjs and ci-runner-selector.mjs, the
+      # only source files here. `test:coverage` names each with --include and
+      # --all so that it is counted as zero if no test ever loads it, rather
+      # than missing from the total. The tests under tests/ cut a script out of a workflow and
       # run it with a stand-in gh, so the shell and github-script they cover
       # has no file for a report to point at.
       #

@@ -1,0 +1,100 @@
+name: CI runner selector
+
+# Decides where the organization's private repositories run their CI, and
+# writes the answer to the organization variable CI_RUNNER, which their jobs
+# read as
+#
+#   runs-on: ${{ fromJSON(vars.CI_RUNNER || '["self-hosted","Linux","X64"]') }}
+#
+# GitHub-hosted runners while at least THRESHOLD_MINUTES of the month's
+# INCLUDED_MINUTES remain, and the self-hosted runner otherwise. Change either
+# value below in a pull request; nothing else needs to move with it.
+#
+# It runs here because this repository is public, so its own minutes are free
+# and checking every 15 minutes costs the private repositories nothing.
+#
+# The logic, and the reasons for it, are in .github/scripts/ci-runner-selector.mjs,
+# with unit tests in tests/ci-runner-selector.test.mjs.
+#
+# This repository's logs are public. The script prints totals only, never a
+# repository name or a per-repository figure, and must stay that way.
+
+on:
+  # Off the hour, when GitHub's scheduler is busiest. A schedule can still start
+  # hours late or be skipped, so the variable is only as fresh as the last run
+  # that did start; the summary says how old the usage data was.
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        default: false
+        description:
+          Compute and report the decision without writing the variable.
+        required: false
+        type: boolean
+
+permissions: {}
+
+jobs:
+  select:
+    name: Select the CI runner
+    runs-on: ubuntu-latest
+    # Holds the application's client ID and private key, and deploys from main
+    # only, so a branch cannot run a changed copy of this with them.
+    environment: ci-runner-selector
+    # Every write goes through the application token, so GITHUB_TOKEN only
+    # needs to check this repository out.
+    permissions:
+      contents: read
+    # A run in progress finishes: cancelling it between reading and writing the
+    # variable would gain nothing, and the next one reads afresh anyway.
+    concurrency:
+      cancel-in-progress: false
+      group: ci-runner-selector
+    timeout-minutes: 5
+    env:
+      # 3,000 is GitHub Team's included compute, $18, in minutes of a standard
+      # 2-core Linux runner, the unit the script counts in.
+      INCLUDED_MINUTES: 3000
+      # The standard 2-core Linux runner's price per minute, in USD. Other
+      # runners draw on the included amount at their own price relative to
+      # this one. Only a fallback: the price on the month's Linux usage, when
+      # there is any, wins.
+      LINUX_MINUTE_PRICE: 0.006
+      ORGANIZATION: kanso-labs
+      # GitHub-hosted runners while at least this many minutes remain.
+      THRESHOLD_MINUTES: 240
+      VARIABLE_NAME: CI_RUNNER
+    steps:
+      # The application holds organization Administration (read), for the
+      # billing usage, and organization Variables (write). Being installed on
+      # every repository is what lets it list the private ones.
+      # create-github-app-token has no input for the Variables permission, so
+      # the token carries everything the installation grants, which is exactly
+      # those two and Metadata.
+      - name: Mint an application token
+        id: app-token
+        uses: actions/create-github-app-token@v3.5.0
+        with:
+          client-id: ${{ vars.CI_RUNNER_SELECTOR_CLIENT_ID }}
+          owner: ${{ env.ORGANIZATION }}
+          private-key: ${{ secrets.CI_RUNNER_SELECTOR_PRIVATE_KEY }}
+
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Select the runner
+        uses: actions/github-script@v9.0.0
+        env:
+          DRY_RUN: ${{ inputs.dry-run == true }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const { selectRunner } = await import(
+              `${process.env.GITHUB_WORKSPACE}/.github/scripts/ci-runner-selector.mjs`
+            )
+            await selectRunner({ core, github })
