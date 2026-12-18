@@ -57,9 +57,9 @@ jobs:
       # Coverage counts upstream-changelog.mjs and ci-runner-selector.mjs, the
       # only source files here. `test:coverage` names each with --include and
       # --all so that it is counted as zero if no test ever loads it, rather
-      # than missing from the total. The tests under tests/ cut a script out of a workflow and
-      # run it with a stand-in gh, so the shell and github-script they cover
-      # has no file for a report to point at.
+      # than missing from the total. The tests under tests/ cut a script out
+      # of a workflow and run it with a stand-in gh, so the shell and
+      # github-script they cover has no file for a report to point at.
       #
       # c8 rather than `node --test --experimental-test-coverage`, because the
       # action takes a Cobertura file and Node's built-in reporters write only

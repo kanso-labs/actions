@@ -1099,15 +1099,27 @@ repository is public, so its own runs cost nothing.
 - **Minutes are counted in standard Linux minutes.** Team's included compute is
   a monetary amount, $18, so every runner draws on it at its own price: a
   Windows minute counts as about 1.67, an arm64 Linux minute as about 0.83.
+- **Only GitHub-hosted runner minutes count, larger runners included.** Those
+  are what draw on Team's included amount; self-hosted runner minutes never do,
+  and a SKU whose name says self-hosted is skipped. A zero or missing price
+  counts as nothing. A SKU the script does not recognise is still counted, at
+  its price, and named in a warning on the run.
 - **Only usage from a public repository is left out.** Usage from a repository
   deleted since still drew on the same amount, so it counts.
+- **The 240-minute reserve also covers stale data.** GitHub's billing data lags
+  the runs it records, by about 3 hours in practice, and a scheduled run can
+  start late, so the remainder a run sees can already have been spent. The
+  summary shows how old the newest Actions minutes record was. A response with
+  no usage records at all, rather than an empty list, counts as a failed read.
 - **Its log is public.** It prints totals only, never a repository name or a
   per-repository figure; keep it that way.
 - **It needs the `kanso-labs-ci-runner-selector` application**, with
   organization Administration (read) for the billing usage and organization
-  Variables (write), installed on every repository so it can list the private
-  ones. Its client ID and key live in the `ci-runner-selector` environment,
-  which deploys from `main` only.
+  Variables (write), installed on `kanso-labs/actions` alone: the script lists
+  only the public repositories, which needs no access to a private one. The
+  `ci-runner-selector` environment, which deploys from `main` only, holds the
+  variable `CI_RUNNER_SELECTOR_CLIENT_ID` and the secret
+  `CI_RUNNER_SELECTOR_PRIVATE_KEY`.
 - **Try a change with a dry run:** Actions → CI runner selector → Run workflow,
   with `dry-run` ticked, computes and reports without writing.
 

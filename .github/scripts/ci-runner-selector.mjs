@@ -19,18 +19,48 @@ export const SELF_HOSTED = '["self-hosted","Linux","X64"]'
 // price, so every other runner draws on it at its price relative to this one.
 const BASE_SKU = 'Actions Linux'
 
+// What each Actions minutes SKU does to the included amount, by its name.
+//
+// Every GitHub-hosted runner in a private repository draws on it, larger
+// runners included on GitHub Team, at its own price; self-hosted runners never
+// do (docs.github.com/en/billing/concepts/product-billing/github-actions). The
+// billing usage API names its SKUs for display, "Actions Linux" or "Actions
+// Linux ARM", while the pricing reference names them "actions_linux" or
+// "linux_4_core", so both spellings are recognised.
+//
+// A self-hosted SKU is skipped by name before anything else: GitHub has
+// announced a platform charge for self-hosted runners, and should it arrive as
+// an actions Minutes SKU, RDesktop's own minutes must not count against the
+// amount that decides whether to use RDesktop.
+//
+// Anything else is unrecognised. It is counted, at its price, and named in a
+// warning: counting a SKU that turns out free only moves CI to RDesktop early,
+// while leaving out one that draws on the amount runs CI into the overage,
+// where the $0 budget fails every job.
+const SELF_HOSTED_SKU = /self[\s_-]*hosted/i
+const HOSTED_SKU = /^(actions[\s_]+)?(linux|windows|macos)([\s_-]|$)/i
+
+export const classifySku = (sku = '') => {
+  if (SELF_HOSTED_SKU.test(sku)) return 'self-hosted'
+  if (HOSTED_SKU.test(sku)) return 'hosted'
+  return 'unrecognised'
+}
+
+const isActionsMinutes = (item) =>
+  item.product === 'actions' && item.unitType === 'Minutes'
+
 // Turns one month of GET /organizations/{org}/settings/billing/usage into the
 // included minutes private repositories used, in minutes of BASE_SKU.
 //
 // Only usage from a repository known to be public is left out, rather than
-// only usage from one known to be private counted: a repository deleted since,
-// or one the token cannot see, still drew on the same included amount, and
-// guessing low here is what would run CI into the paid overage.
-export const usedMinutes = ({
-  basePrice,
-  publicRepositories,
-  usageItems = [],
-}) => {
+// only usage from one known to be private counted: a repository deleted since
+// still drew on the same included amount, and guessing low here is what would
+// run CI into the paid overage.
+//
+// `latest` is the newest Actions minutes record, of any repository, which is
+// how far the billing data has caught up; other products report on their own
+// schedule and say nothing about it.
+export const usedMinutes = ({ basePrice, publicRepositories, usageItems }) => {
   const isPublic = new Set(publicRepositories)
   const observedBase = usageItems.find(
     (item) => item.sku === BASE_SKU && item.pricePerUnit > 0,
@@ -39,16 +69,20 @@ export const usedMinutes = ({
 
   let minutes = 0
   let latest = null
+  const unrecognised = new Set()
   for (const item of usageItems) {
+    if (!isActionsMinutes(item)) continue
     if (item.date && (latest === null || item.date > latest)) latest = item.date
-    if (item.product !== 'actions' || item.unitType !== 'Minutes') continue
+    const kind = classifySku(item.sku)
+    if (kind === 'self-hosted') continue
+    if (kind === 'unrecognised') unrecognised.add(item.sku ?? '(no SKU)')
     if (item.repositoryName && isPublic.has(item.repositoryName)) continue
     const quantity = Number(item.quantity) || 0
-    // A missing price is weighted as Linux rather than as nothing.
-    const weight = item.pricePerUnit > 0 ? item.pricePerUnit / base : 1
+    // A zero or missing price draws nothing from a monetary amount.
+    const weight = item.pricePerUnit > 0 ? item.pricePerUnit / base : 0
     minutes += quantity * weight
   }
-  return { latest, minutes }
+  return { latest, minutes, unrecognised: [...unrecognised].sort() }
 }
 
 // remaining >= threshold keeps CI on GitHub-hosted runners. Exactly at the
@@ -77,7 +111,10 @@ const readUsage = async ({ github, organization, now }) => {
   const repositories = await github.paginate(github.rest.repos.listForOrg, {
     org: organization,
     per_page: 100,
-    type: 'all',
+    // Only the public names are used, and listing them needs no access to
+    // any private repository, so the application is installed on this one
+    // alone.
+    type: 'public',
   })
   const publicRepositories = repositories
     .filter((repository) => !repository.private)
@@ -93,7 +130,12 @@ const readUsage = async ({ github, organization, now }) => {
       year: now.getUTCFullYear(),
     },
   )
-  return { publicRepositories, usageItems: response.data?.usageItems ?? [] }
+  // A body without the array is a changed or broken response, not a month
+  // with no usage: reading it as zero would pick GitHub-hosted runners after
+  // the quota had gone.
+  if (!Array.isArray(response.data?.usageItems))
+    throw new Error('The usage response has no usageItems array.')
+  return { publicRepositories, usageItems: response.data.usageItems }
 }
 
 const readVariable = async ({ github, name, organization }) => {
@@ -164,7 +206,18 @@ export const selectRunner = async ({
   let reason
   try {
     const usage = await readUsage({ github, now, organization })
-    ;({ latest, minutes: used } = usedMinutes({ basePrice, ...usage }))
+    let unrecognised
+    ;({
+      latest,
+      minutes: used,
+      unrecognised,
+    } = usedMinutes({ basePrice, ...usage }))
+    // SKU names are GitHub's own, not anything about a repository, so they
+    // are safe to print.
+    if (unrecognised.length > 0)
+      core.warning(
+        `Counted Actions minutes SKUs this script does not recognise: ${unrecognised.join(', ')}. Check whether they draw on the included amount, and teach classifySku in .github/scripts/ci-runner-selector.mjs.`,
+      )
     ;({ remaining, runner } = decide({ included, threshold, used }))
     reason =
       runner === GITHUB_HOSTED

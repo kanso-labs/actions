@@ -5,6 +5,7 @@ import { describe, it } from 'node:test'
 import {
   GITHUB_HOSTED,
   SELF_HOSTED,
+  classifySku,
   decide,
   selectRunner,
   usedMinutes,
@@ -131,18 +132,16 @@ describe('usedMinutes', () => {
       usageItems: fixture.usageItems,
     })
     assert.equal(minutes, 150)
-    assert.equal(latest, '2026-12-05T11:00:00Z')
+    // The packages and storage records are newer, but say nothing about how
+    // far the Actions minutes have caught up.
+    assert.equal(latest, '2026-12-03T09:00:00Z')
   })
 
   it('counts nothing for a month with no usage', () => {
     assert.deepEqual(
       usedMinutes({ basePrice: 0.006, publicRepositories, usageItems: [] }),
-      { latest: null, minutes: 0 },
+      { latest: null, minutes: 0, unrecognised: [] },
     )
-    assert.deepEqual(usedMinutes({ basePrice: 0.006, publicRepositories }), {
-      latest: null,
-      minutes: 0,
-    })
   })
 
   it('weighs non-Linux minutes by their price relative to Linux', () => {
@@ -172,17 +171,116 @@ describe('usedMinutes', () => {
     assert.equal(minutes, 30)
   })
 
-  it('counts usage from a repository it cannot place, and with no price', () => {
+  it('counts usage from a repository it cannot place', () => {
     const { minutes } = usedMinutes({
       basePrice: 0.006,
       publicRepositories,
       usageItems: [
         linux(5, { repositoryName: 'deleted-repository' }),
         linux(7, { repositoryName: undefined }),
-        linux(3, { pricePerUnit: undefined, sku: 'Actions Other' }),
       ],
     })
-    assert.equal(minutes, 15)
+    assert.equal(minutes, 12)
+  })
+
+  it('weighs a zero or missing price as nothing', () => {
+    const { minutes } = usedMinutes({
+      basePrice: 0.006,
+      publicRepositories,
+      usageItems: [
+        linux(10),
+        linux(3, { pricePerUnit: undefined }),
+        linux(4, { pricePerUnit: 0 }),
+      ],
+    })
+    assert.equal(minutes, 10)
+  })
+
+  it('counts larger runners at their price', () => {
+    const { minutes, unrecognised } = usedMinutes({
+      basePrice: 0.006,
+      publicRepositories,
+      usageItems: [
+        linux(10, { pricePerUnit: 0.012, sku: 'linux_4_core' }),
+        linux(10, { pricePerUnit: 0.077, sku: 'macos_l' }),
+      ],
+    })
+    assert.ok(Math.abs(minutes - (20 + 10 * (0.077 / 0.006))) < 0.001)
+    assert.deepEqual(unrecognised, [])
+  })
+
+  it('skips self-hosted runner minutes, whatever their price', () => {
+    const { minutes, unrecognised } = usedMinutes({
+      basePrice: 0.006,
+      publicRepositories,
+      usageItems: [
+        linux(10),
+        linux(500, { pricePerUnit: 0, sku: 'Actions Self-Hosted' }),
+        linux(500, { pricePerUnit: 0.002, sku: 'actions_self_hosted_linux' }),
+      ],
+    })
+    assert.equal(minutes, 10)
+    assert.deepEqual(unrecognised, [])
+  })
+
+  it('counts and names a SKU it does not recognise', () => {
+    const { minutes, unrecognised } = usedMinutes({
+      basePrice: 0.006,
+      publicRepositories,
+      usageItems: [
+        linux(10, { pricePerUnit: 0.012, sku: 'Actions Cloud Sandbox' }),
+        linux(10, { pricePerUnit: 0.012, sku: 'Actions Cloud Sandbox' }),
+        linux(5, {
+          pricePerUnit: 0.006,
+          repositoryName: 'public-site',
+          sku: 'Actions Something New',
+        }),
+      ],
+    })
+    assert.equal(minutes, 40)
+    assert.deepEqual(unrecognised, [
+      'Actions Cloud Sandbox',
+      'Actions Something New',
+    ])
+  })
+})
+
+describe('classifySku', () => {
+  it('recognises the hosted runners in both spellings', () => {
+    for (const sku of [
+      'Actions Linux',
+      'Actions Linux ARM',
+      'Actions Windows',
+      'Actions macOS',
+      'actions_linux_slim',
+      'actions_windows_arm',
+      'linux_4_core',
+      'linux_4_core_gpu',
+      'windows_64_core_arm',
+      'macos_l',
+      'macos_xl',
+    ])
+      assert.equal(classifySku(sku), 'hosted', sku)
+  })
+
+  it('recognises self-hosted SKUs before anything else', () => {
+    for (const sku of [
+      'Actions Self-Hosted',
+      'Actions self hosted Linux',
+      'actions_self_hosted',
+      'Linux self-hosted',
+    ])
+      assert.equal(classifySku(sku), 'self-hosted', sku)
+  })
+
+  it('recognises nothing else', () => {
+    for (const sku of [
+      'Actions storage',
+      'Actions Cloud Sandbox',
+      '',
+      undefined,
+    ])
+      assert.equal(classifySku(sku), 'unrecognised', `${sku}`)
   })
 })
 
@@ -242,7 +340,7 @@ describe('selectRunner', () => {
     assert.deepEqual(list.params, {
       org: 'example-org',
       per_page: 100,
-      type: 'all',
+      type: 'public',
     })
   })
 
@@ -312,6 +410,48 @@ describe('selectRunner', () => {
     assert.equal(result.outcome, 'updated')
     assert.equal(writes(calls)[0].params.value, SELF_HOSTED)
     assert.ok(logged.some((line) => line.includes('HTTP 403')))
+  })
+
+  it('picks the self-hosted runner when the response has no usageItems', async () => {
+    for (const usage of [{}, null, { usage_items: [] }, { usageItems: {} }]) {
+      const { calls, core, github, logged } = standIn({ usage })
+      const result = await selectRunner({ core, env: env(), github, now })
+      assert.equal(result.runner, SELF_HOSTED, JSON.stringify(usage))
+      assert.equal(result.used, null)
+      assert.equal(writes(calls)[0].params.value, SELF_HOSTED)
+      assert.ok(logged.some((line) => line.includes('no usageItems array')))
+    }
+  })
+
+  it('names no repository in the warning on a failed usage read', async () => {
+    const { core, github, logged, summary } = standIn({
+      usage: httpError(403, 'Resource not accessible by integration'),
+    })
+    await selectRunner({ core, env: env(), github, now })
+    const warning = logged.find((line) => line.startsWith('Could not read'))
+    assert.ok(warning)
+    const everything = summary.text + logged.join('\n')
+    for (const { name } of repositories)
+      assert.ok(!everything.includes(name), `${name} was printed`)
+  })
+
+  it('warns about a SKU it does not recognise', async () => {
+    const { core, github, logged } = standIn({
+      usage: {
+        usageItems: [
+          linux(10, { pricePerUnit: 0.012, sku: 'Actions Mystery' }),
+        ],
+      },
+    })
+    const result = await selectRunner({ core, env: env(), github, now })
+    assert.equal(result.used, 20)
+    assert.ok(
+      logged.some(
+        (line) =>
+          line.includes('does not recognise') &&
+          line.includes('Actions Mystery'),
+      ),
+    )
   })
 
   it('picks the self-hosted runner when the repositories cannot be listed', async () => {
@@ -384,7 +524,7 @@ describe('selectRunner', () => {
     assert.equal(values.Threshold, '240')
     assert.match(values.Decision, /^\["ubuntu-latest"\]/)
     assert.equal(values.CI_RUNNER, 'unchanged')
-    assert.match(values['Usage data'], /2026-12-05T11:00:00Z/)
+    assert.match(values['Usage data'], /2026-12-03T09:00:00Z/)
     const everything = summary.text + logged.join('\n')
     for (const { name } of repositories)
       assert.ok(!everything.includes(name), `${name} was printed`)

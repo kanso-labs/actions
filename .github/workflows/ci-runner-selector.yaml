@@ -68,11 +68,11 @@ jobs:
       VARIABLE_NAME: CI_RUNNER
     steps:
       # The application holds organization Administration (read), for the
-      # billing usage, and organization Variables (write). Being installed on
-      # every repository is what lets it list the private ones.
-      # create-github-app-token has no input for the Variables permission, so
-      # the token carries everything the installation grants, which is exactly
-      # those two and Metadata.
+      # billing usage, and organization Variables (write), and is installed on
+      # this repository alone: the script lists only the public repositories,
+      # which needs no access to any private one. create-github-app-token has
+      # no input for the Variables permission, so the token carries everything
+      # the installation grants, which is exactly those two and Metadata.
       - name: Mint an application token
         id: app-token
         uses: actions/create-github-app-token@v3.5.0
