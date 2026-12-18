@@ -893,9 +893,10 @@ with:
   runs-on: ${{ vars.CI_RUNNER || '["self-hosted","Linux","X64"]' }}
 ```
 
-A public caller passes nothing: its minutes on GitHub's runners are free, and
-`CI_RUNNER` is not visible to it anyway. Every call goes through
-`actions/github-script` rather than `gh` and `jq`, so it needs nothing a
+A public caller must not pass `runs-on`: `CI_RUNNER` is not visible to it, so
+the fallback would put it on the self-hosted runner. Left out, the job stays on
+`ubuntu-latest`, whose minutes are free for a public repository. Every call goes
+through `actions/github-script` rather than `gh` and `jq`, so it needs nothing a
 self-hosted runner lacks.
 
 ## `_dependabot-auto-merge.yaml`
@@ -989,10 +990,11 @@ with:
   runs-on: ${{ vars.CI_RUNNER || '["self-hosted","Linux","X64"]' }}
 ```
 
-A public caller passes nothing: its minutes on GitHub's runners are free, and
-`CI_RUNNER` is not visible to it anyway. The merge goes through
-`actions/github-script` rather than `gh`, so it needs nothing a self-hosted
-runner lacks.
+A public caller must not pass `runs-on`: `CI_RUNNER` is not visible to it, so
+the fallback would put it on the self-hosted runner. Left out, the job stays on
+`ubuntu-latest`, whose minutes are free for a public repository. The merge goes
+through `actions/github-script` rather than `gh`, so it needs nothing a
+self-hosted runner lacks.
 
 ## `_add-to-project.yaml`
 
@@ -1067,9 +1069,10 @@ with:
   runs-on: ${{ vars.CI_RUNNER || '["self-hosted","Linux","X64"]' }}
 ```
 
-A public caller passes nothing: its minutes on GitHub's runners are free, and
-`CI_RUNNER` is not visible to it anyway. Both of its steps are JavaScript
-actions, so it needs nothing a self-hosted runner lacks.
+A public caller must not pass `runs-on`: `CI_RUNNER` is not visible to it, so
+the fallback would put it on the self-hosted runner. Left out, the job stays on
+`ubuntu-latest`, whose minutes are free for a public repository. Both of its
+steps are JavaScript actions, so it needs nothing a self-hosted runner lacks.
 
 ## `_sync-labels.yaml`
 

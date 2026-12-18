@@ -61,12 +61,26 @@ jobs:
       # one this organization moves private CI to has none. github-script runs
       # on the Node every runner carries for actions.
       #
-      # GitHub refuses to schedule auto-merge on a pull request that could
-      # merge right now ("is in clean status", and likewise unstable or
-      # has_hooks), as when the repository requires no checks or they have
-      # already passed. gh pr merge --auto merged such a pull request outright,
-      # and so does this, which is what auto-merge would have done the moment
-      # it was scheduled.
+      # It decides the way gh pr merge --auto does (isImmediatelyMergeable in
+      # cli/cli's pkg/cmd/pr/merge/merge.go): a pull request whose
+      # mergeStateStatus is CLEAN, HAS_HOOKS or UNSTABLE could merge right
+      # now, as when the repository requires no checks or they have already
+      # passed, and GitHub refuses to schedule auto-merge on one. So it is
+      # merged outright, which is what auto-merge would have done the moment
+      # it was scheduled. Any other status schedules auto-merge.
+      #
+      # The status can change between the query and the mutation, and it reads
+      # UNKNOWN while GitHub is still computing it, so a refusal naming one of
+      # those three statuses still falls back to merging. That match on
+      # GitHub's wording is only the fallback: rewording it would fail the
+      # rare race loudly, not every mergeable pull request.
+      #
+      # The immediate merge names the head SHA the event saw, which gh does
+      # not do unless asked. If Dependabot pushes again in between, GitHub
+      # refuses with a 409 and the run goes red, and the run the new push
+      # starts merges it. Without the SHA it would merge a commit nobody's
+      # checks or fetch-metadata had looked at, which may not even be the same
+      # update type.
       #
       # The pull request arrives through env rather than being interpolated,
       # the same way every other value from the event does in this repository.
@@ -81,19 +95,11 @@ jobs:
           PULL_REQUEST_SHA: ${{ github.event.pull_request.head.sha }}
         with:
           script: |
+            const id = process.env.PULL_REQUEST_ID
             const number = Number(process.env.PULL_REQUEST_NUMBER)
-            try {
-              await github.graphql(
-                `mutation($id: ID!) {
-                  enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH}) {
-                    pullRequest { number }
-                  }
-                }`,
-                { id: process.env.PULL_REQUEST_ID },
-              )
-              core.info(`Auto-merge is on for #${number}.`)
-            } catch (error) {
-              if (!/(clean|unstable|has_hooks) status/i.test(error.message)) throw error
+            const mergeableNow = ['CLEAN', 'HAS_HOOKS', 'UNSTABLE']
+
+            const merge = async () => {
               await github.rest.pulls.merge({
                 ...context.repo,
                 merge_method: 'squash',
@@ -101,6 +107,33 @@ jobs:
                 sha: process.env.PULL_REQUEST_SHA,
               })
               core.info(`#${number} could merge already, so it was merged.`)
+            }
+
+            const { node } = await github.graphql(
+              `query($id: ID!) {
+                node(id: $id) { ... on PullRequest { mergeStateStatus } }
+              }`,
+              { id },
+            )
+            const status = node?.mergeStateStatus
+            if (mergeableNow.includes(status)) {
+              await merge()
+              return
+            }
+
+            try {
+              await github.graphql(
+                `mutation($id: ID!) {
+                  enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH}) {
+                    pullRequest { number }
+                  }
+                }`,
+                { id },
+              )
+              core.info(`Auto-merge is on for #${number} (${status ?? 'no status'}).`)
+            } catch (error) {
+              if (!/(clean|unstable|has_hooks) status/i.test(error.message)) throw error
+              await merge()
             }
 
       # A run that schedules nothing still says why, so a green check on a

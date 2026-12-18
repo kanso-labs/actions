@@ -14,7 +14,7 @@ afterEach(() => {
   process.env = { ...originalEnv }
 })
 
-const run = async ({ graphqlError } = {}) => {
+const run = async ({ graphqlError, status = 'BLOCKED' } = {}) => {
   process.env = {
     ...process.env,
     PULL_REQUEST_ID: 'PR_node',
@@ -24,8 +24,13 @@ const run = async ({ graphqlError } = {}) => {
   const calls = []
   const github = {
     graphql: async (query, variables) => {
+      if (/^\s*query/.test(query)) {
+        calls.push(['status', { query, variables }])
+        return { node: status === null ? null : { mergeStateStatus: status } }
+      }
       calls.push(['graphql', { query, variables }])
       if (graphqlError) throw new Error(graphqlError)
+      return {}
     },
     rest: {
       pulls: { merge: async (params) => calls.push(['merge', params]) },
@@ -37,32 +42,52 @@ const run = async ({ graphqlError } = {}) => {
   return calls
 }
 
+const merge = [
+  'merge',
+  {
+    merge_method: 'squash',
+    owner: 'example-org',
+    pull_number: 12,
+    repo: 'app',
+    sha: 'abc123',
+  },
+]
+
 describe('_dependabot-auto-merge.yaml', () => {
-  it('turns on squash auto-merge for the pull request', async () => {
-    const calls = await run()
-    assert.equal(calls.length, 1)
-    const [[kind, { query, variables }]] = calls
-    assert.equal(kind, 'graphql')
-    assert.match(query, /enablePullRequestAutoMerge/)
-    assert.match(query, /mergeMethod: SQUASH/)
+  it('asks for the merge state first', async () => {
+    const [[kind, { query, variables }]] = await run()
+    assert.equal(kind, 'status')
+    assert.match(query, /mergeStateStatus/)
     assert.deepEqual(variables, { id: 'PR_node' })
   })
 
-  it('merges at once a pull request that could merge already', async () => {
+  it('turns on squash auto-merge for a pull request that cannot merge yet', async () => {
+    for (const status of ['BLOCKED', 'BEHIND', 'UNKNOWN', 'DRAFT', null]) {
+      const calls = await run({ status })
+      assert.equal(calls.length, 2, `${status}`)
+      const [kind, { query, variables }] = calls[1]
+      assert.equal(kind, 'graphql')
+      assert.match(query, /enablePullRequestAutoMerge/)
+      assert.match(query, /mergeMethod: SQUASH/)
+      assert.deepEqual(variables, { id: 'PR_node' })
+    }
+  })
+
+  it('merges at once, pinned to the head, a pull request that could merge already', async () => {
+    for (const status of ['CLEAN', 'HAS_HOOKS', 'UNSTABLE']) {
+      const calls = await run({ status })
+      assert.deepEqual(calls.slice(1), [merge], status)
+    }
+  })
+
+  it('still merges when auto-merge is refused because the status changed', async () => {
     for (const status of ['clean', 'unstable', 'has_hooks']) {
       const calls = await run({
         graphqlError: `Pull request Pull request is in ${status} status`,
+        status: 'UNKNOWN',
       })
-      assert.deepEqual(calls[1], [
-        'merge',
-        {
-          merge_method: 'squash',
-          owner: 'example-org',
-          pull_number: 12,
-          repo: 'app',
-          sha: 'abc123',
-        },
-      ])
+      assert.equal(calls[1][0], 'graphql')
+      assert.deepEqual(calls[2], merge)
     }
   })
 
