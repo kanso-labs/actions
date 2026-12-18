@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.9.0](https://github.com/kanso-labs/actions/compare/v4.8.8...v4.9.0) (2026-12-18)
+
+
+### Features
+
+* let private callers pick the runner of three more reusable workflows ([#161](https://github.com/kanso-labs/actions/issues/161)) ([f2a94f7](https://github.com/kanso-labs/actions/commit/f2a94f7c682e54eba1f7175bb99f6dee72921927))
+
 ## [4.8.8](https://github.com/kanso-labs/actions/compare/v4.8.7...v4.8.8) (2026-12-18)
 
 
