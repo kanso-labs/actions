@@ -17,6 +17,15 @@ on:
           project. A caller whose bot files real work items passes false.
         required: false
         type: boolean
+      runs-on:
+        default: '"ubuntu-latest"'
+        description:
+          What the job runs on, as JSON for fromJSON(), either one label as a
+          string or an array of labels. A private caller hands on the runner it
+          picked for its own jobs, so the run spends no included minutes when
+          the organization has moved CI to a self-hosted runner.
+        required: false
+        type: string
     secrets:
       client-id:
         description:
@@ -42,7 +51,7 @@ jobs:
     if: >-
       github.event_name == 'issues' && (!inputs.skip-bots ||
       github.event.issue.user.type != 'Bot')
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
     timeout-minutes: 5
     steps:
       # Scoped to the calling repository and to organization projects. An app

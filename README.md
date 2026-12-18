@@ -882,6 +882,24 @@ be using this.
 The mention must also open a line. GitHub prefixes a quoted reply with `> `, so
 quoting a command repeats it without running it.
 
+### `runs-on`
+
+What the job runs on, as JSON for `fromJSON()`: `"ubuntu-latest"` unless the
+caller says otherwise. A private repository spends the organization's included
+minutes on GitHub's runners, so it hands on the runner the organization variable
+`CI_RUNNER` names, as its own jobs do:
+
+```yaml
+with:
+  runs-on: ${{ vars.CI_RUNNER || '["self-hosted","Linux","X64"]' }}
+```
+
+A public caller must not pass `runs-on`: `CI_RUNNER` is not visible to it, so
+the fallback would put it on the self-hosted runner. Left out, the job stays on
+`ubuntu-latest`, whose minutes are free for a public repository. Every call goes
+through `actions/github-script` rather than `gh` and `jq`, so it needs nothing a
+self-hosted runner lacks.
+
 ## `_dependabot-auto-merge.yaml`
 
 Renovate's minor and patch updates merge themselves: the shared preset turns
@@ -961,6 +979,24 @@ A pull request Dependabot opened before the caller merged runs it on its next
 event: commenting `@dependabot rebase` is the one that is both Dependabot's own
 and in your hands.
 
+### `runs-on`
+
+What the job runs on, as JSON for `fromJSON()`: `"ubuntu-latest"` unless the
+caller says otherwise. A private repository spends the organization's included
+minutes on GitHub's runners, so it hands on the runner the organization variable
+`CI_RUNNER` names, as its own jobs do:
+
+```yaml
+with:
+  runs-on: ${{ vars.CI_RUNNER || '["self-hosted","Linux","X64"]' }}
+```
+
+A public caller must not pass `runs-on`: `CI_RUNNER` is not visible to it, so
+the fallback would put it on the self-hosted runner. Left out, the job stays on
+`ubuntu-latest`, whose minutes are free for a public repository. The merge goes
+through `actions/github-script` rather than `gh`, so it needs nothing a
+self-hosted runner lacks.
+
 ## `_add-to-project.yaml`
 
 The organization's
@@ -1021,6 +1057,23 @@ the default branch and ignores every other copy. A repository adopting this
 merges the caller first and finds out whether it works when the next issue is
 opened. Point the `uses:` ref at a branch of this repository for that first
 merge if the workflow itself is what is being tried out, then move it to a tag.
+
+### `runs-on`
+
+What the job runs on, as JSON for `fromJSON()`: `"ubuntu-latest"` unless the
+caller says otherwise. A private repository spends the organization's included
+minutes on GitHub's runners, so it hands on the runner the organization variable
+`CI_RUNNER` names, as its own jobs do:
+
+```yaml
+with:
+  runs-on: ${{ vars.CI_RUNNER || '["self-hosted","Linux","X64"]' }}
+```
+
+A public caller must not pass `runs-on`: `CI_RUNNER` is not visible to it, so
+the fallback would put it on the self-hosted runner. Left out, the job stays on
+`ubuntu-latest`, whose minutes are free for a public repository. Both of its
+steps are JavaScript actions, so it needs nothing a self-hosted runner lacks.
 
 ## `_sync-labels.yaml`
 
